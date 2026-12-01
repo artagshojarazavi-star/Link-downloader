@@ -1,7 +1,7 @@
 name: Build LinkDrop APK
 
 on:
-  workflow_dispatch:      # lets you press "Run workflow" in the browser
+  workflow_dispatch:
   push:
     branches: [ main, master ]
 
@@ -13,9 +13,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      # Works in two layouts:
-      #  A) normal: settings.gradle + app/ are in the repository root
-      #  B) tablet-friendly: only a .zip of the project is in the repository root
       - name: Locate project (unzip if it was uploaded as a .zip)
         id: locate
         shell: bash
@@ -65,11 +62,20 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK platform and build-tools
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Prepare Android SDK
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          SDKM="$(command -v sdkmanager || true)"
+          if [ -z "$SDKM" ]; then
+            SDKM="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n1 || true)"
+          fi
+          echo "sdkmanager: ${SDKM:-not found}"
+          if [ -n "$SDKM" ]; then
+            yes | "$SDKM" --licenses > /dev/null || true
+            "$SDKM" "platforms;android-35" "build-tools;35.0.0" || true
+          fi
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" || true
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -97,8 +103,6 @@ jobs:
           path: ${{ steps.locate.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      # Runs the URL-extraction unit tests (2,000 URLs). The APK is already
-      # uploaded above, so a test failure never blocks the download.
       - name: Run unit tests
         continue-on-error: true
         working-directory: ${{ steps.locate.outputs.dir }}
